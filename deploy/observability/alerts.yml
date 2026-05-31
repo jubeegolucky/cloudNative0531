@@ -1,0 +1,67 @@
+groups:
+  - name: nc-safety-api
+    rules:
+      - alert: ApiTargetDown
+        expr: up{job="nc-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NC Safety API metrics target is down"
+          description: "Prometheus cannot scrape /metrics from the API for more than 1 minute."
+
+      - alert: HighApiErrorRate
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_request_duration_seconds_count[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NC Safety API 5xx rate is high"
+          description: "More than 5% of API requests are returning 5xx responses."
+
+      - alert: HighApiP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NC Safety API p95 latency is high"
+          description: "Overall API p95 latency has been above 500 ms for more than 5 minutes."
+
+  - name: nc-safety-queue-worker
+    rules:
+      - alert: QueueBacklogGrowing
+        expr: sum by (queue) (nc_queue_jobs{state=~"waiting|active|delayed"}) > 1000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NC Safety queue backlog is high"
+          description: "BullMQ queue {{ $labels.queue }} has more than 1000 jobs in flight."
+
+      - alert: QueueFailedJobs
+        expr: nc_queue_jobs{state="failed"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NC Safety queue has failed jobs"
+          description: "BullMQ queue {{ $labels.queue }} recorded failed jobs in the last 5 minutes."
+
+      - alert: WorkerHeartbeatMissing
+        expr: nc_worker_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NC Safety worker heartbeat is missing"
+          description: "Worker {{ $labels.worker }} for {{ $labels.queue }} has a missing or stale heartbeat."
